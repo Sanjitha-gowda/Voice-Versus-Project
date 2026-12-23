@@ -48,12 +48,13 @@ const MIC_AUDIO_CONSTRAINTS = {
 function getStoredAuthUser() {
   try {
     const stored = JSON.parse(localStorage.getItem("debateAuth") || localStorage.getItem("debateUser"));
-    return stored && typeof stored.name === "string" && stored.name.trim()
+    const accessToken = stored?.access_token || stored?.token || "";
+    return stored && typeof stored.name === "string" && stored.name.trim() && typeof accessToken === "string" && accessToken.trim()
       ? {
         id: stored.id,
         name: stored.name.trim(),
         email: typeof stored.email === "string" ? stored.email.trim().toLowerCase() : "",
-        access_token: stored.access_token || stored.token || "",
+        access_token: accessToken.trim(),
       }
       : null;
   } catch { return null; }
@@ -114,6 +115,13 @@ function getBestVoice() {
     || null;
 }
 
+function getLocalEnglishVoice() {
+  const voices = window.speechSynthesis.getVoices();
+  return voices.find(v => v.lang.startsWith("en") && !/online|natural|neural/i.test(v.name))
+    || voices.find(v => v.lang.startsWith("en"))
+    || null;
+}
+
 function humanizeSpeechText(text) {
   return (text || "")
     .replace(/[“”]/g, '"')
@@ -144,9 +152,9 @@ function getAlexSpeechSettings(text, difficulty = "medium") {
   };
 }
 
-function createAlexUtterance(text, difficulty = "medium") {
+function createAlexUtterance(text, difficulty = "medium", preferLocalVoice = false) {
   const utterance = new SpeechSynthesisUtterance(humanizeSpeechText(text));
-  const voice = getBestVoice();
+  const voice = preferLocalVoice ? getLocalEnglishVoice() : getBestVoice();
   const settings = getAlexSpeechSettings(text, difficulty);
   utterance.lang = voice?.lang || "en-US";
   utterance.rate = settings.rate;
@@ -357,9 +365,10 @@ function analyzeUserLanguage(turns) {
 }
 
 // ── FinalReport ───────────────────────────────────────────────────────────────
-function FinalReport({ turns, topic, position, onRestart, onCombined, username, saveStatus }) {
+function FinalReport({ turns, topic, position, onRestart, onHome, onCombined, username, saveStatus }) {
   const fallacySectionRef = useRef(null);
   const faceSectionRef = useRef(null);
+  const [reportSlide, setReportSlide] = useState(0);
   const scores = turns.map(t => t.scores?.overall || 0);
   const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : 0;
   const grade = avg >= 8 ? { l: "Excellent", c: "#00ff88" } : avg >= 6 ? { l: "Good", c: "#00d4ff" } : avg >= 4 ? { l: "Developing", c: "#ff9500" } : { l: "Needs Work", c: "#ff4444" };
@@ -385,6 +394,8 @@ function FinalReport({ turns, topic, position, onRestart, onCombined, username, 
     "After every point, explain the impact: why it matters and who is affected.",
     "Avoid absolute words unless you can prove them with strong evidence.",
   ];
+  const hasFaceReport = confidenceTurns.length > 0 && ["camera fit", "face visible"].includes(confidenceTurns[confidenceTurns.length - 1]?.confidenceAnalysis?.cameraFit);
+  const slideCount = hasFaceReport ? 4 : 3;
   const quickReportSummary = [
     `Quick report. Your average score is ${avg} out of 10, graded ${grade.l}.`,
     scores.length ? `Your best round was round ${bestRound} with ${bestScore} out of 10.` : "No scored rounds were recorded.",
@@ -448,10 +459,13 @@ function FinalReport({ turns, topic, position, onRestart, onCombined, username, 
 
         <div style={{ display: "flex", justifyContent: "center", gap: "12px", flexWrap: "wrap", marginBottom: "20px" }}>
           <button onClick={onCombined} style={{ background: "linear-gradient(135deg,#00d4ff,#7b2fff)", border: "1px solid rgba(255,255,255,0.2)", color: "white", padding: "12px 18px", borderRadius: "10px", fontSize: "12px", fontWeight: "900", cursor: "pointer", fontFamily: "'Courier New',monospace", letterSpacing: "1.5px", boxShadow: "0 10px 32px rgba(0,212,255,0.18)" }}>COMBINED RESULT</button>
-          <button onClick={() => jumpToReportSection(fallacySectionRef)} style={{ background: "rgba(255,193,7,0.1)", border: "1px solid rgba(255,193,7,0.35)", color: "#ffc107", padding: "12px 18px", borderRadius: "10px", fontSize: "12px", fontWeight: "900", cursor: "pointer", fontFamily: "'Courier New',monospace", letterSpacing: "1.5px" }}>FALLACY DETECTION</button>
-          <button onClick={() => jumpToReportSection(faceSectionRef)} style={{ background: confidenceTurns.length ? "rgba(123,47,255,0.12)" : "rgba(255,255,255,0.03)", border: `1px solid ${confidenceTurns.length ? "rgba(123,47,255,0.4)" : "rgba(255,255,255,0.08)"}`, color: confidenceTurns.length ? "#a9b8ff" : "#4a6a8a", padding: "12px 18px", borderRadius: "10px", fontSize: "12px", fontWeight: "900", cursor: confidenceTurns.length ? "pointer" : "not-allowed", fontFamily: "'Courier New',monospace", letterSpacing: "1.5px" }}>FACE ANALYSIS</button>
+          <button onClick={() => setReportSlide(1)} style={{ background: "rgba(255,193,7,0.1)", border: "1px solid rgba(255,193,7,0.35)", color: "#ffc107", padding: "12px 18px", borderRadius: "10px", fontSize: "12px", fontWeight: "900", cursor: "pointer", fontFamily: "'Courier New',monospace", letterSpacing: "1.5px" }}>FALLACY DETECTION</button>
+          <button onClick={() => setReportSlide(slideCount - 1)} disabled={!hasFaceReport} style={{ background: hasFaceReport ? "rgba(123,47,255,0.12)" : "rgba(255,255,255,0.03)", border: `1px solid ${hasFaceReport ? "rgba(123,47,255,0.4)" : "rgba(255,255,255,0.08)"}`, color: hasFaceReport ? "#a9b8ff" : "#4a6a8a", padding: "12px 18px", borderRadius: "10px", fontSize: "12px", fontWeight: "900", cursor: hasFaceReport ? "pointer" : "not-allowed", fontFamily: "'Courier New',monospace", letterSpacing: "1.5px" }}>FACE ANALYSIS</button>
         </div>
 
+        <div style={{ textAlign: "center", color: "#6f85a5", fontSize: "11px", letterSpacing: "2px", margin: "0 0 16px" }}>REPORT SLIDE {reportSlide + 1} OF {slideCount}</div>
+
+        {reportSlide === 0 && <>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "20px" }}>
           <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(0,212,255,0.15)", borderRadius: "16px", padding: "28px", textAlign: "center", backdropFilter: "blur(20px)" }}>
             <div style={{ fontSize: "72px", fontWeight: "900", color: grade.c, lineHeight: 1 }}>{avg}</div>
@@ -474,6 +488,8 @@ function FinalReport({ turns, topic, position, onRestart, onCombined, username, 
           </div>
         </div>
 
+        </>}
+        {reportSlide === 1 && <>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "20px" }}>
           <div ref={fallacySectionRef} style={{ scrollMarginTop: "24px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,193,7,0.18)", borderRadius: "16px", padding: "20px", backdropFilter: "blur(20px)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
@@ -518,6 +534,8 @@ function FinalReport({ turns, topic, position, onRestart, onCombined, username, 
           </div>
         </div>
 
+        </>}
+        {reportSlide === 2 && <>
         <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(0,212,255,0.15)", borderRadius: "16px", padding: "20px", marginBottom: "20px", backdropFilter: "blur(20px)" }}>
           <div style={{ fontSize: "11px", color: "#00d4ff", letterSpacing: "2px", textTransform: "uppercase", marginBottom: "14px" }}>Debate Language Analysis</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: "14px" }}>
@@ -582,7 +600,8 @@ function FinalReport({ turns, topic, position, onRestart, onCombined, username, 
           </div>
         </div>
 
-        {confidenceTurns.length > 0 && ["camera fit","face visible"].includes(confidenceTurns[confidenceTurns.length - 1]?.confidenceAnalysis?.cameraFit) && (
+        </>}
+        {reportSlide === 3 && hasFaceReport && (
           <div ref={faceSectionRef} style={{ scrollMarginTop: "24px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(123,47,255,0.18)", borderRadius: "16px", padding: "20px", marginBottom: "20px", backdropFilter: "blur(20px)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
               <div style={{ fontSize: "11px", color: "#a9b8ff", letterSpacing: "2px", textTransform: "uppercase" }}>Facial And Eye Expression Report</div>
@@ -640,7 +659,16 @@ function FinalReport({ turns, topic, position, onRestart, onCombined, username, 
           </div>
         )}
 
-        <div style={{ display: "flex", justifyContent: "center" }}>
+        <div style={{ display: "flex", justifyContent: "center", gap: "12px", margin: "24px 0", flexWrap: "wrap" }}>
+          <button onClick={() => setReportSlide(current => Math.max(0, current - 1))} disabled={reportSlide === 0} style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.16)", color: reportSlide === 0 ? "#40546a" : "#b6c8df", padding: "12px 24px", borderRadius: "10px", cursor: reportSlide === 0 ? "not-allowed" : "pointer", fontFamily: "'Courier New',monospace", fontWeight: "700", letterSpacing: "1.5px" }}>← PREVIOUS</button>
+          <button onClick={() => setReportSlide(current => Math.min(slideCount - 1, current + 1))} disabled={reportSlide === slideCount - 1} style={{ background: reportSlide === slideCount - 1 ? "rgba(255,255,255,0.04)" : "linear-gradient(135deg,#00d4ff,#7b2fff)", border: "1px solid rgba(255,255,255,0.16)", color: reportSlide === slideCount - 1 ? "#40546a" : "white", padding: "12px 24px", borderRadius: "10px", cursor: reportSlide === slideCount - 1 ? "not-allowed" : "pointer", fontFamily: "'Courier New',monospace", fontWeight: "700", letterSpacing: "1.5px" }}>NEXT →</button>
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
+          <button onClick={onHome}
+            style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.16)", color: "#b6c8df", padding: "16px 28px", borderRadius: "12px", fontSize: "13px", fontWeight: "700", cursor: "pointer", letterSpacing: "2px", fontFamily: "'Courier New',monospace" }}>
+            HOME
+          </button>
           <button onClick={onRestart}
             style={{ background: "linear-gradient(135deg,#00d4ff,#7b2fff)", border: "none", color: "white", padding: "16px 48px", borderRadius: "12px", fontSize: "15px", fontWeight: "700", cursor: "pointer", letterSpacing: "3px", fontFamily: "'Courier New',monospace", transition: "all 0.3s" }}
             onMouseEnter={e => { e.target.style.transform = "translateY(-3px) scale(1.03)"; e.target.style.boxShadow = "0 12px 40px rgba(0,212,255,0.4)" }}
@@ -653,7 +681,7 @@ function FinalReport({ turns, topic, position, onRestart, onCombined, username, 
   );
 }
 
-function CombinedResultPage({ turns, topic, position, onBack, onRestart }) {
+function CombinedResultPage({ turns, topic, position, onBack, onRestart, onHome }) {
   const scores = turns.map(t => Number(t.scores?.overall) || 0);
   const debateScore = scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) : 0;
   const fallacyCount = turns.reduce((sum, t) => sum + (t.fallacies?.fallacies?.length || 0), 0);
@@ -788,6 +816,7 @@ function CombinedResultPage({ turns, topic, position, onBack, onRestart }) {
         </div>
         <div style={{ display: "flex", justifyContent: "center", gap: "14px", marginTop: "28px" }}>
           <button onClick={onBack} style={{ background: "rgba(0,212,255,0.08)", border: "1px solid rgba(0,212,255,0.25)", color: "#00d4ff", padding: "13px 26px", borderRadius: "12px", cursor: "pointer", fontFamily: "'Courier New',monospace", letterSpacing: "2px", fontWeight: "900" }}>VIEW FULL REPORT</button>
+          <button onClick={onHome} style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.16)", color: "#b6c8df", padding: "13px 26px", borderRadius: "12px", cursor: "pointer", fontFamily: "'Courier New',monospace", letterSpacing: "2px", fontWeight: "900" }}>HOME</button>
           <button onClick={onRestart} style={{ background: "linear-gradient(135deg,#00d4ff,#7b2fff)", border: "none", color: "white", padding: "13px 26px", borderRadius: "12px", cursor: "pointer", fontFamily: "'Courier New',monospace", letterSpacing: "2px", fontWeight: "900" }}>DEBATE AGAIN</button>
         </div>
       </div>
@@ -1113,14 +1142,16 @@ function LoginScreen({ onLogin }) {
               </button>
             ))}
           </div>
-          <div style={{ marginBottom: "18px" }}>
-            <label style={{ display: "block", fontSize: "11px", color: "#00d4ff", letterSpacing: "2px", textTransform: "uppercase", marginBottom: "8px" }}>Operative Name</label>
-            <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Jordan Smith"
-              onKeyDown={e => e.key === "Enter" && handleSubmit()}
-              style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(0,212,255,0.2)", borderRadius: "10px", color: "#e8f0ff", padding: "12px 16px", fontSize: "14px", outline: "none", boxSizing: "border-box", fontFamily: "'Courier New',monospace", transition: "border-color 0.2s" }}
-              onFocus={e => e.target.style.borderColor = "rgba(0,212,255,0.6)"}
-              onBlur={e => e.target.style.borderColor = "rgba(0,212,255,0.2)"} />
-          </div>
+          {mode === "signup" && (
+            <div style={{ marginBottom: "18px" }}>
+              <label style={{ display: "block", fontSize: "11px", color: "#00d4ff", letterSpacing: "2px", textTransform: "uppercase", marginBottom: "8px" }}>Operative Name</label>
+              <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Jordan Smith"
+                onKeyDown={e => e.key === "Enter" && handleSubmit()}
+                style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(0,212,255,0.2)", borderRadius: "10px", color: "#e8f0ff", padding: "12px 16px", fontSize: "14px", outline: "none", boxSizing: "border-box", fontFamily: "'Courier New',monospace", transition: "border-color 0.2s" }}
+                onFocus={e => e.target.style.borderColor = "rgba(0,212,255,0.6)"}
+                onBlur={e => e.target.style.borderColor = "rgba(0,212,255,0.2)"} />
+            </div>
+          )}
           <div style={{ marginBottom: "22px" }}>
             <label style={{ display: "block", fontSize: "11px", color: "#00d4ff", letterSpacing: "2px", textTransform: "uppercase", marginBottom: "8px" }}>Email Address</label>
             <input value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" type="email"
@@ -1287,6 +1318,7 @@ function DebateScreen({ user, topic, position, difficulty, onFinish, onLeaderboa
   const audioContextRef = useRef(null);
   const speechInterruptedRef = useRef(false);
   const alexSpeakTimerRef = useRef(null);
+  const alexSpeechWatchdogRef = useRef(null);
 
   useEffect(() => { recordingRef.current = recording; }, [recording]);
   useEffect(() => { turnsRef.current = turns; }, [turns]);
@@ -1332,6 +1364,13 @@ function DebateScreen({ user, topic, position, difficulty, onFinish, onLeaderboa
     if (alexSpeakTimerRef.current) {
       clearTimeout(alexSpeakTimerRef.current);
       alexSpeakTimerRef.current = null;
+    }
+  }
+
+  function clearAlexSpeechWatchdog() {
+    if (alexSpeechWatchdogRef.current) {
+      clearTimeout(alexSpeechWatchdogRef.current);
+      alexSpeechWatchdogRef.current = null;
     }
   }
 
@@ -1417,6 +1456,8 @@ function DebateScreen({ user, topic, position, difficulty, onFinish, onLeaderboa
   useEffect(() => () => {
     cleanupRecordingWatchers();
     clearAlexSpeakTimer();
+    clearAlexSpeechWatchdog();
+    window.speechSynthesis?.cancel();
   }, []);
 
   const handleAnalysisUpdate = useCallback((analysis) => {
@@ -1577,10 +1618,16 @@ function DebateScreen({ user, topic, position, difficulty, onFinish, onLeaderboa
       setIsThinking(false); setIsSpeaking(true); setStatus("💬 Alex is speaking…");
       window.speechSynthesis.cancel();
       clearAlexSpeakTimer();
+      clearAlexSpeechWatchdog();
 
       if (!getBestVoice()) await new Promise(r => setTimeout(r, 300));
-      const utt = createAlexUtterance(data.ai_response, difficulty);
-      utt.onend = () => {
+      let speechFinished = false;
+      let retryScheduled = false;
+      let speechAttempts = 0;
+      const finishAlexSpeech = () => {
+        if (speechFinished) return;
+        speechFinished = true;
+        clearAlexSpeechWatchdog();
         if (speechInterruptedRef.current) { speechInterruptedRef.current = false; return; }
         setIsSpeaking(false); setStatus(""); setLoading(false);
         if (nextTurns.length >= MAX_TURNS) {
@@ -1593,11 +1640,51 @@ function DebateScreen({ user, topic, position, difficulty, onFinish, onLeaderboa
           window.setTimeout(() => startRecording(), 450);
         }
       };
+      const speakAlexResponse = () => {
+        const utt = createAlexUtterance(
+          data.ai_response,
+          difficulty,
+          speechAttempts > 0,
+        );
+        utt.onend = finishAlexSpeech;
+        utt.onerror = () => {
+          if (speechFinished || speechInterruptedRef.current) {
+            finishAlexSpeech();
+            return;
+          }
+          if (retryScheduled) return;
+          // Online voices can fail after a few turns. Retry once using a new
+          // utterance and a locally installed English voice when possible.
+          if (speechAttempts < 1) {
+            speechAttempts += 1;
+            retryScheduled = true;
+            window.speechSynthesis.cancel();
+            setStatus("🔊 Retrying Alex's voice…");
+            window.setTimeout(() => {
+              retryScheduled = false;
+              if (!speechFinished) speakAlexResponse();
+            }, 250);
+            return;
+          }
+          finishAlexSpeech();
+        };
+        window.speechSynthesis.resume?.();
+        window.speechSynthesis.speak(utt);
+      };
       setStatus("💬 Alex is starting…");
       alexSpeakTimerRef.current = window.setTimeout(() => {
         alexSpeakTimerRef.current = null;
         setStatus("💬 Alex is speaking…");
-        window.speechSynthesis.speak(utt);
+        speakAlexResponse();
+        const wordCount = (data.ai_response || "").trim().split(/\s+/).filter(Boolean).length;
+        // onend is occasionally not emitted by Chromium's speech engine. This
+        // fails safe to the next turn instead of leaving the debate frozen.
+        alexSpeechWatchdogRef.current = window.setTimeout(() => {
+          if (!speechFinished) {
+            window.speechSynthesis.cancel();
+            finishAlexSpeech();
+          }
+        }, Math.max(15000, 10000 + wordCount * 1000));
       }, SPEAKER_HANDOFF_DELAY_MS);
     } catch (err) {
       setStatus("❌ " + err.message);
@@ -1610,6 +1697,7 @@ function DebateScreen({ user, topic, position, difficulty, onFinish, onLeaderboa
     speechInterruptedRef.current = true;
     autoDebateRef.current = true;
     clearAlexSpeakTimer();
+    clearAlexSpeechWatchdog();
     window.speechSynthesis.cancel();
     setIsSpeaking(false); setLoading(false);
     setStatus("🚨 Interjection — listening…");
@@ -1981,9 +2069,19 @@ export default function App() {
     setScreen("report");
   }
   function handleRestart() { setScreen("topics"); setSelectedTopic(null); setPosition(null); setFinalTurns([]); setSaveStatus(null); savedReportKeyRef.current = ""; }
+  function handleDebateHome() {
+    setSelectedTopic(null);
+    setPosition(null);
+    setFinalTurns([]);
+    setSaveStatus(null);
+    savedReportKeyRef.current = "";
+    setScreen("mode");
+  }
 
-  function handleGetStarted() {if (user) {setScreen("mode");} else {setScreen("login");}}
-  function handleLoginNav() { setScreen(user ? "mode" : "login"); }
+  // Landing actions always show credentials first. A saved profile is not a reason
+  // to skip the login screen; this also lets a user switch accounts.
+  function handleGetStarted() { setScreen("login"); }
+  function handleLoginNav() { setScreen("login"); }
 function handleSelectMode(mode) {
   setDebateMode(mode);
 
@@ -2079,14 +2177,12 @@ async function handleDebateFinished() {
   }
 }
   if (screen === "landing") return <LandingPage onGetStarted={handleGetStarted} onLogin={handleLoginNav} />;
-  if (screen === "login") return user
-    ? <TopicsScreen user={user} onSelectTopic={handleSelectTopic} onLeaderboard={() => setScreen("leaderboard")} onHistory={() => setScreen("history")} onLogout={handleLogout} />
-    : <LoginScreen onLogin={handleLoginSuccess} />;
+  if (screen === "login") return <LoginScreen onLogin={handleLoginSuccess} />;
   if (!user) return <LandingPage onGetStarted={handleGetStarted} onLogin={handleLoginNav} />;
   if (screen === "leaderboard") return <LeaderboardScreen onBack={() => setScreen(selectedTopic ? "debate" : "topics")} currentUser={user.name} />;
   if (screen === "history") return <HistoryScreen sessions={historySessions} loading={historyLoading} err={historyError} onBack={() => setScreen("topics")} onOpenSession={handleOpenSavedSession} onRefresh={loadHistory} />;
-  if (screen === "combined") return <CombinedResultPage turns={finalTurns} topic={selectedTopic} position={position} onBack={() => setScreen("report")} onRestart={handleRestart} />;
-  if (screen === "report") return <FinalReport turns={finalTurns} topic={selectedTopic} position={position} username={user.name} saveStatus={saveStatus} onRestart={handleRestart} onCombined={() => setScreen("combined")} />;
+  if (screen === "combined") return <CombinedResultPage turns={finalTurns} topic={selectedTopic} position={position} onBack={() => setScreen("report")} onRestart={handleRestart} onHome={handleDebateHome} />;
+  if (screen === "report") return <FinalReport turns={finalTurns} topic={selectedTopic} position={position} username={user.name} saveStatus={saveStatus} onRestart={handleRestart} onHome={handleDebateHome} onCombined={() => setScreen("combined")} />;
   if (screen === "mode")return ( <ModeScreen  onSelectMode={handleSelectMode} onBack={() => setScreen("landing")} />);
   if (screen === "multiplayer")
   return (

@@ -1,3 +1,4 @@
+
 import os
 from pathlib import Path
 
@@ -14,8 +15,18 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL environment variable is missing")
 
+# Optional SSL certificate for cloud database connections
+ssl_ca = os.getenv("DATABASE_SSL_CA")
+
+connect_args = (
+    {"ssl": {"ca": ssl_ca}}
+    if ssl_ca
+    else {}
+)
+
 engine = create_engine(
     DATABASE_URL,
+    connect_args=connect_args,
     pool_pre_ping=True
 )
 
